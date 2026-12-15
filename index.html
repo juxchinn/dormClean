@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cleanova — Dormitory Cleaning Management System</title>
-  <link rel="icon" type="image/png" href="Cleanova_Cosmic_Cleaning_Emblem.png" />
+  <link rel="icon" type="image/png" href="images/Cleanova_Cosmic_Cleaning_Emblem.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -60,7 +60,7 @@
           </div>
           <div class="intro-card">
             <strong>For Tenants</strong>
-            <span>Join with your owner's code, view dormitory-wide cleaning statuses, complete duties, and submit photo reports.</span>
+            <span>Join with your owner's code, view dormitory-wide cleaning statuses, upload task completion photos, and submit reports.</span>
           </div>
         </div>
       </section>
@@ -496,7 +496,7 @@
             <div class="card-header">
               <div>
                 <h3>Master Cleaning Schedule</h3>
-                <p class="muted-text">Synchronized dormitory cleaning timetable visible to all members.</p>
+                <p class="muted-text">Tenants must upload photo proof of their scheduled cleaning task before marking it done.</p>
               </div>
             </div>
 
@@ -932,15 +932,54 @@
     </div>
   </div>
 
+  <!-- Tenant Complete Task with Photo Proof Modal -->
+  <div id="completeTaskModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Submit Task Photo Proof</h3>
+        <button type="button" class="icon-btn close-modal" data-close-modal="completeTaskModal">✕</button>
+      </div>
+      <form id="completeTaskForm" class="stacked-form" novalidate>
+        <input type="hidden" id="completeTaskId" />
+
+        <div class="detail-box" style="margin-bottom: 1rem;">
+          <span class="detail-label">Scheduled Cleaning Task</span>
+          <strong id="completeTaskSummary">—</strong>
+          <div id="completeTaskMeta" class="muted-text" style="margin-top: 0.25rem;">—</div>
+        </div>
+
+        <div id="completeTaskAlert" class="form-alert error hidden" role="alert"></div>
+
+        <div class="form-group">
+          <label for="completionPhotoInput">Photo of Completed Task (Required)</label>
+          <input type="file" id="completionPhotoInput" accept="image/*" required />
+          <div id="completionPhotoPreviewWrap" class="photo-preview-wrap hidden">
+            <img id="completionPhotoPreview" alt="Completed cleaning task preview" />
+            <button type="button" id="clearCompletionPhotoBtn" class="btn btn-outline btn-sm">Remove Photo</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="completionNoteInput">Completion Note (Optional)</label>
+          <input type="text" id="completionNoteInput" placeholder="e.g., Swept and mopped floor, emptied trash" />
+        </div>
+
+        <button type="submit" id="submitCompletionBtn" class="btn btn-primary btn-full" disabled>
+          Upload Photo &amp; Mark Done
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Photo Evidence Lightbox Modal -->
   <div id="photoLightboxModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card modal-lg">
       <div class="modal-header">
-        <h3 id="lightboxTitle">Cleaning Report Evidence</h3>
+        <h3 id="lightboxTitle">Photo Evidence</h3>
         <button type="button" class="icon-btn close-modal" data-close-modal="photoLightboxModal">✕</button>
       </div>
       <div class="lightbox-body">
-        <img id="lightboxImg" alt="Full size cleaning report evidence" />
+        <img id="lightboxImg" alt="Full size photo evidence" />
         <p id="lightboxCaption" class="muted-text"></p>
       </div>
     </div>
