@@ -14,6 +14,7 @@ let currentSection = "overview";
 let currentStatusFilter = "all";
 let currentPerfPeriod = "weekly";
 let pendingPhotoDataUrl = "";
+let pendingCompletionPhotoDataUrl = "";
 
 /* =========================================================
    STORAGE & STATE HELPERS
@@ -703,11 +704,24 @@ function openRoomDetailModal(roomId) {
                 assignee ? assignee.fullName : "Unassigned"
               )} • Due: ${formatReadableDate(task.scheduledDate)}</div>
             </div>
-            ${renderStatusBadgeHTML(task.status)}
+            <div style="display:flex; align-items:center; gap:0.5rem;">
+              ${
+                task.completionPhotoDataUrl
+                  ? `<button type="button" class="btn btn-outline btn-sm" data-detail-proof="${escapeHTML(
+                      task.id
+                    )}">View Photo</button>`
+                  : ""
+              }
+              ${renderStatusBadgeHTML(task.status)}
+            </div>
           </div>
         `;
       })
       .join("");
+
+    dutiesWrap.querySelectorAll("[data-detail-proof]").forEach((btn) => {
+      btn.addEventListener("click", () => openTaskProofLightbox(btn.dataset.detailProof));
+    });
   }
 
   const completedTasks = roomTasks.filter((t) => t.status === "Completed");
@@ -717,13 +731,21 @@ function openRoomDetailModal(roomId) {
   const historyItems = [
     ...completedTasks.map((t) => {
       const assignee = allMembers.find((m) => m.id === t.assignedTo);
+      const completer = t.completedBy || (assignee ? assignee.fullName : "Tenant");
       return `<div class="list-item-card">
         <div>
           <strong>✅ Completed: ${escapeHTML(t.description)}</strong>
-          <div class="muted-text">By ${escapeHTML(
-            assignee ? assignee.fullName : "Tenant"
-          )} on ${formatReadableDate(t.completedAt || t.scheduledDate)}</div>
+          <div class="muted-text">By ${escapeHTML(completer)} on ${formatReadableDate(
+        t.completedAt || t.scheduledDate
+      )}${t.completionNote ? ` • "${escapeHTML(t.completionNote)}"` : ""}</div>
         </div>
+        ${
+          t.completionPhotoDataUrl
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-history-proof="${escapeHTML(
+                t.id
+              )}">View Proof</button>`
+            : ""
+        }
       </div>`;
     }),
     ...roomReports.map(
@@ -742,6 +764,10 @@ function openRoomDetailModal(roomId) {
     historyItems.length > 0
       ? historyItems.join("")
       : `<div class="empty-inline">No completed cleaning or report history for this room yet.</div>`;
+
+  historyWrap.querySelectorAll("[data-history-proof]").forEach((btn) => {
+    btn.addEventListener("click", () => openTaskProofLightbox(btn.dataset.historyProof));
+  });
 
   openModal("roomDetailModal");
 }
@@ -910,6 +936,127 @@ document.getElementById("taskForm").addEventListener("submit", (e) => {
   renderApp();
 });
 
+/* =========================================================
+   TENANT TASK COMPLETION WITH REQUIRED PHOTO PROOF
+   ========================================================= */
+function openCompleteTaskModal(taskId) {
+  const user = getCurrentUser();
+  const group = getUserGroup(user);
+  if (!user || !group) return;
+
+  const task = group.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+
+  const members = getGroupMembers(group);
+  const assignee = members.find((m) => m.id === task.assignedTo);
+  const room = group.rooms.find((r) => r.id === task.roomId);
+
+  pendingCompletionPhotoDataUrl = "";
+  document.getElementById("completeTaskForm").reset();
+  document.getElementById("completeTaskId").value = task.id;
+  document.getElementById("completeTaskAlert").classList.add("hidden");
+  document.getElementById("completionPhotoPreviewWrap").classList.add("hidden");
+  document.getElementById("submitCompletionBtn").disabled = true;
+
+  document.getElementById("completeTaskSummary").textContent = `${task.description} (${
+    room ? room.name : "Room"
+  })`;
+  document.getElementById("completeTaskMeta").textContent = `Scheduled for ${
+    assignee ? assignee.fullName : "Tenant"
+  } • Date: ${formatReadableDate(task.scheduledDate)}`;
+
+  openModal("completeTaskModal");
+}
+
+document.getElementById("completionPhotoInput").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  const alertBox = document.getElementById("completeTaskAlert");
+  const submitBtn = document.getElementById("submitCompletionBtn");
+  alertBox.classList.add("hidden");
+
+  if (!file) {
+    pendingCompletionPhotoDataUrl = "";
+    document.getElementById("completionPhotoPreviewWrap").classList.add("hidden");
+    submitBtn.disabled = true;
+    return;
+  }
+
+  try {
+    pendingCompletionPhotoDataUrl = await compressImageFile(file);
+    document.getElementById("completionPhotoPreview").src = pendingCompletionPhotoDataUrl;
+    document.getElementById("completionPhotoPreviewWrap").classList.remove("hidden");
+    submitBtn.disabled = false;
+  } catch {
+    pendingCompletionPhotoDataUrl = "";
+    submitBtn.disabled = true;
+    alertBox.textContent = "Could not load the selected image. Please choose a valid photo.";
+    alertBox.classList.remove("hidden");
+  }
+});
+
+document.getElementById("clearCompletionPhotoBtn").addEventListener("click", () => {
+  pendingCompletionPhotoDataUrl = "";
+  document.getElementById("completionPhotoInput").value = "";
+  document.getElementById("completionPhotoPreviewWrap").classList.add("hidden");
+  document.getElementById("submitCompletionBtn").disabled = true;
+});
+
+document.getElementById("completeTaskForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const user = getCurrentUser();
+  const group = getUserGroup(user);
+  if (!user || !group) return;
+
+  const taskId = document.getElementById("completeTaskId").value;
+  const alertBox = document.getElementById("completeTaskAlert");
+  alertBox.classList.add("hidden");
+
+  if (!pendingCompletionPhotoDataUrl) {
+    alertBox.textContent = "You must upload a photo of the completed cleaning task before marking it done.";
+    alertBox.classList.remove("hidden");
+    return;
+  }
+
+  const task = group.tasks.find((t) => t.id === taskId);
+  if (!task) return;
+
+  task.status = "Completed";
+  task.completedAt = getTodayISO();
+  task.completedBy = user.fullName;
+  task.completionPhotoDataUrl = pendingCompletionPhotoDataUrl;
+  task.completionNote = document.getElementById("completionNoteInput").value.trim();
+
+  updateGroup(group);
+  pendingCompletionPhotoDataUrl = "";
+  closeModal("completeTaskModal");
+  showToast("Photo proof uploaded! Task marked as Completed.");
+  renderApp();
+});
+
+function openTaskProofLightbox(taskId) {
+  const group = getUserGroup(getCurrentUser());
+  if (!group) return;
+  const task = group.tasks.find((t) => t.id === taskId);
+  if (!task || !task.completionPhotoDataUrl) return;
+
+  const room = group.rooms.find((r) => r.id === task.roomId);
+  const members = getGroupMembers(group);
+  const assignee = members.find((m) => m.id === task.assignedTo);
+  const completer = task.completedBy || (assignee ? assignee.fullName : "Tenant");
+
+  document.getElementById("lightboxTitle").textContent = `Completed Task Proof — ${
+    room ? room.name : "Room"
+  }`;
+  document.getElementById("lightboxImg").src = task.completionPhotoDataUrl;
+  document.getElementById("lightboxCaption").textContent = `${
+    task.description
+  } • Completed by ${completer} on ${formatReadableDate(
+    task.completedAt || task.scheduledDate
+  )}${task.completionNote ? ` — Note: "${task.completionNote}"` : ""}`;
+
+  openModal("photoLightboxModal");
+}
+
 function changeTaskStatus(taskId, newStatus) {
   const user = getCurrentUser();
   const group = getUserGroup(user);
@@ -917,6 +1064,12 @@ function changeTaskStatus(taskId, newStatus) {
 
   const task = group.tasks.find((t) => t.id === taskId);
   if (!task) return;
+
+  // Enforce photo upload requirement for tenants before marking any task Completed
+  if (user.role === "tenant" && newStatus === "Completed") {
+    openCompleteTaskModal(taskId);
+    return;
+  }
 
   if (user.role === "tenant" && newStatus !== "Completed" && newStatus !== "Reported") {
     showToast("Only the dormitory owner can reset tasks to Pending.");
@@ -1669,10 +1822,14 @@ function renderSchedule(group, user, members, tenants) {
     .map((task) => {
       const assignee = members.find((m) => m.id === task.assignedTo);
       const room = group.rooms.find((r) => r.id === task.roomId);
+      const markDoneLabel = isOwner ? "Mark Done" : "📸 Upload Proof & Done";
+
       return `
         <tr>
           <td><strong>${formatReadableDate(task.scheduledDate)}</strong></td>
-          <td>${escapeHTML(assignee ? assignee.fullName : "Unassigned")}</td>
+          <td>${escapeHTML(assignee ? assignee.fullName : "Unassigned")} ${
+        task.assignedTo === user.id ? '<span class="badge-lavender">You</span>' : ""
+      }</td>
           <td>${escapeHTML(room ? room.name : "General")}</td>
           <td>${escapeHTML(task.description)}</td>
           <td>${renderStatusBadgeHTML(task.status)}</td>
@@ -1682,7 +1839,14 @@ function renderSchedule(group, user, members, tenants) {
                 task.status !== "Completed"
                   ? `<button type="button" class="btn btn-secondary btn-sm" data-complete-task="${escapeHTML(
                       task.id
-                    )}">Mark Done</button>`
+                    )}">${markDoneLabel}</button>`
+                  : ""
+              }
+              ${
+                task.completionPhotoDataUrl
+                  ? `<button type="button" class="btn btn-outline btn-sm" data-view-task-proof="${escapeHTML(
+                      task.id
+                    )}">View Proof</button>`
                   : ""
               }
               ${
@@ -1703,7 +1867,17 @@ function renderSchedule(group, user, members, tenants) {
     .join("");
 
   tbody.querySelectorAll("[data-complete-task]").forEach((btn) => {
-    btn.addEventListener("click", () => changeTaskStatus(btn.dataset.completeTask, "Completed"));
+    btn.addEventListener("click", () => {
+      if (isOwner) {
+        changeTaskStatus(btn.dataset.completeTask, "Completed");
+      } else {
+        openCompleteTaskModal(btn.dataset.completeTask);
+      }
+    });
+  });
+
+  tbody.querySelectorAll("[data-view-task-proof]").forEach((btn) => {
+    btn.addEventListener("click", () => openTaskProofLightbox(btn.dataset.viewTaskProof));
   });
 
   tbody.querySelectorAll("[data-edit-task]").forEach((btn) => {
@@ -1751,7 +1925,16 @@ function renderStatusBoard(group, user, members) {
                   t.status !== "Completed"
                     ? `<button type="button" class="btn btn-secondary btn-sm" data-status-move="${escapeHTML(
                         t.id
-                      )}" data-next-status="Completed">Complete</button>`
+                      )}" data-next-status="Completed">${
+                        isOwner ? "Complete" : "📸 Upload Proof"
+                      }</button>`
+                    : ""
+                }
+                ${
+                  t.completionPhotoDataUrl
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-kanban-proof="${escapeHTML(
+                        t.id
+                      )}">View Proof</button>`
                     : ""
                 }
                 ${
@@ -1781,6 +1964,10 @@ function renderStatusBoard(group, user, members) {
       btn.addEventListener("click", () => {
         changeTaskStatus(btn.dataset.statusMove, btn.dataset.nextStatus);
       });
+    });
+
+    listEl.querySelectorAll("[data-kanban-proof]").forEach((btn) => {
+      btn.addEventListener("click", () => openTaskProofLightbox(btn.dataset.kanbanProof));
     });
 
     colEl.ondragover = (e) => {
